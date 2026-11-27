@@ -997,7 +997,7 @@ function renderStats() {
     var descuentosTotal = 0;
   D.pagos.forEach(function(pg) {
     if (pg.concepto === 'intereses' || pg.concepto === 'ambos') {
-      descuentosTotal += pg.descuento || 0;
+      descuentosTotal += Number(pg.descuento) || 0;
     }
   });
   var intCob = D.historial.reduce(function(s,h){return s+historialCobrado(h);},0);
@@ -1177,7 +1177,7 @@ function calcularBalances(periodo, valor) {
     if (desde && fPg < desde) return;
     if (hasta && fPg > hasta) return;
     if (pg.concepto === 'intereses' || pg.concepto === 'ambos') {
-      interesesPerdonados += pg.descuento;
+      interesesPerdonados += Number(pg.descuento) || 0;
     }
   });
   interesesCob = Math.max(0, interesesCob - interesesPerdonados);
