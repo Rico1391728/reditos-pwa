@@ -235,7 +235,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg
       <div class="stat"><div class="stat-label">Cap. Pagado</div><div class="stat-value" id="stat-cap-pagado" style="color:var(--success)">$0</div></div>
       <div class="stat"><div class="stat-label">Cap. Pendiente</div><div class="stat-value" id="stat-cap-pend" style="color:var(--warning)">$0</div></div>
       <div class="stat"><div class="stat-label">Intereses</div><div class="stat-value" id="stat-intereses">$0</div></div>
-      <div class="stat"><div class="stat-label">Int. Cobrado</div><div class="stat-value" id="stat-int-cobrado" style="color:var(--success)">$0</div></div>
+      <div class="stat"><div class="stat-label">Int. cubierto (efectivo + perdón)</div><div class="stat-value" id="stat-int-cobrado" style="color:var(--success)">$0</div></div>
       <div class="stat"><div class="stat-label">Int. Pendiente</div><div class="stat-value" id="stat-pendiente" style="color:var(--warning)">$0</div></div>
       <div class="stat" style="grid-column: span 3; margin-top: 4px;"><div class="stat-label">Int. Perdonado</div><div class="stat-value" id="stat-int-perdonado" style="color:var(--danger)">$0</div></div>
       <div class="stat" style="grid-column: span 3; margin-top: 4px;"><div class="stat-label">Préstamos Activos</div><div class="stat-value" id="stat-activos">0</div></div>
@@ -314,8 +314,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg
           <span class="bal-monto" id="bal-intereses-gen">$0</span>
         </div>
         <div class="bal-detalle-row">
-          <span>Intereses cobrados</span>
+          <span>Réditos cobrados en efectivo</span>
           <span class="bal-monto" id="bal-intereses-cob" style="color:var(--success)">$0</span>
+        </div>
+        <div class="bal-detalle-row">
+          <span>Pagos recibidos en efectivo</span>
+          <span class="bal-monto" id="bal-pagos-efectivo">$0</span>
         </div>
         <div class="bal-detalle-row">
           <span>Intereses perdonados</span>
@@ -324,6 +328,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg
         <div class="bal-detalle-row">
           <span>Capital recuperado</span>
           <span class="bal-monto" id="bal-cap-recuperado" style="color:var(--success)">$0</span>
+        </div>
+        <div class="bal-detalle-row">
+          <span>Intereses cubiertos (efectivo + perdonados)</span>
+          <span class="bal-monto" id="bal-intereses-cubiertos">$0</span>
+        </div>
+        <div class="bal-detalle-row">
+          <span>Intereses pendientes al cierre</span>
+          <span class="bal-monto" id="bal-intereses-pendientes-calle">$0</span>
         </div>
         <div class="bal-detalle-row">
           <span>Ganancia neta del período</span>
@@ -1057,214 +1069,59 @@ function renderPagos() {
 
 // ========== BALANCES ==========
 var BAL_PERIODO_ACTUAL = 'todo';
+var BAL_VALOR_ACTUAL = '';
 var BAL_DESDE = null;
 var BAL_HASTA = null;
-
+function balParseDate(s) { if(!s)return null; var p=String(s).slice(0,10).split('-'); return p.length===3?new Date(+p[0],+p[1]-1,+p[2]):null; }
+function balDateStr(d) { return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function getPeriodDates(periodo, valor) {
-  var hoy = new Date();
-  var d, h;
+  var hoy=balParseDate(todayStr()),d,h,p,q;
   switch(periodo) {
-    case 'todo':
-      return { desde: null, hasta: null };
-    case 'mes':
-      if (!valor) valor = hoy.getFullYear() + '-' + String(hoy.getMonth()+1).padStart(2,'0');
-      var partes = valor.split('-');
-      var anio = parseInt(partes[0]), mes = parseInt(partes[1]) - 1;
-      d = new Date(anio, mes, 1);
-      h = new Date(anio, mes + 1, 0, 23, 59, 59);
-      return { desde: d, hasta: h };
-    case 'quincena':
-      if (!valor) {
-        var dia = hoy.getDate();
-        valor = hoy.getFullYear() + '-' + String(hoy.getMonth()+1).padStart(2,'0') + '-' + (dia <= 15 ? '1' : '2');
-      }
-      var q = valor.split('-');
-      var qAnio = parseInt(q[0]), qMes = parseInt(q[1]) - 1, qParte = parseInt(q[2]);
-      if (qParte === 1) {
-        d = new Date(qAnio, qMes, 1);
-        h = new Date(qAnio, qMes, 15, 23, 59, 59);
-      } else {
-        d = new Date(qAnio, qMes, 16);
-        h = new Date(qAnio, qMes + 1, 0, 23, 59, 59);
-      }
-      return { desde: d, hasta: h };
-    case 'semana':
-      if (!valor) {
-        var inicioSem = new Date(hoy);
-        inicioSem.setDate(hoy.getDate() - hoy.getDay());
-        valor = inicioSem.toISOString().slice(0,10);
-      }
-      d = new Date(valor);
-      h = new Date(d);
-      h.setDate(h.getDate() + 6);
-      h.setHours(23,59,59);
-      return { desde: d, hasta: h };
-    case 'dia':
-      if (!valor) valor = hoy.toISOString().slice(0,10);
-      d = new Date(valor + 'T00:00:00');
-      h = new Date(valor + 'T23:59:59');
-      return { desde: d, hasta: h };
-    case 'rango':
-      return { desde: BAL_DESDE ? new Date(BAL_DESDE + 'T00:00:00') : null, hasta: BAL_HASTA ? new Date(BAL_HASTA + 'T23:59:59') : null };
+    case 'todo': return {desde:null,hasta:null};
+    case 'mes': p=(valor||todayStr().slice(0,7)).split('-'); d=new Date(+p[0],+p[1]-1,1); h=new Date(+p[0],+p[1],0,23,59,59,999); return {desde:d,hasta:h};
+    case 'quincena': p=(valor||todayStr().slice(0,7)+'-'+(hoy.getDate()<=15?'1':'2')).split('-'); d=new Date(+p[0],+p[1]-1,+p[2]===1?1:16); h=+p[2]===1?new Date(+p[0],+p[1]-1,15,23,59,59,999):new Date(+p[0],+p[1],0,23,59,59,999); return {desde:d,hasta:h};
+    case 'semana': d=balParseDate(valor||balDateStr(new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate()-hoy.getDay()))); h=new Date(d); h.setDate(h.getDate()+6); h.setHours(23,59,59,999); return {desde:d,hasta:h};
+    case 'dia': p=balParseDate(valor||todayStr()); h=new Date(p); h.setHours(23,59,59,999); return {desde:p,hasta:h};
+    case 'rango': d=BAL_DESDE?balParseDate(BAL_DESDE):null; h=BAL_HASTA?balParseDate(BAL_HASTA):null; if(h)h.setHours(23,59,59,999); return {desde:d,hasta:h};
+    default:return {desde:null,hasta:null};
   }
 }
-
-function calcularBalances(periodo, valor) {
-  var fechas = getPeriodDates(periodo, valor);
-  var desde = fechas.desde;
-  var hasta = fechas.hasta;
-  
-  // Capital prestado en el periodo (préstamos creados en la fecha)
-  var capPrestado = 0, interesesGen = 0, interesesCob = 0, capRecuperado = 0;
-  var prestamosPeriodo = {};
-  
-  D.prestamos.forEach(function(p) {
-    var fCreacion = new Date(p.fechaInicio || p.id || Date.now());
-    if (desde && hasta && (fCreacion < desde || fCreacion > hasta)) return;
-    capPrestado += p.capital;
-    prestamosPeriodo[p.id] = true;
-  });
-  
-  // Si es "todo", tomar todos los préstamos
-  if (!desde && !hasta) {
-    D.prestamos.forEach(function(p) { prestamosPeriodo[p.id] = true; });
-    capPrestado = D.prestamos.reduce(function(s,p){return s + p.capital;}, 0);
-  }
-  
-  // Intereses generados en el período
-  D.historial.forEach(function(h) {
-    if (!prestamosPeriodo[h.prestamoId]) {
-      // Si "todo", igual considerar
-      if (desde || hasta) return;
-    }
-    var fInt = new Date(h.fecha + 'T00:00:00');
-    if (desde && fInt < desde) return;
-    if (hasta && fInt > hasta) return;
-    interesesGen += h.monto;
-    interesesCob += historialCobrado(h);
-  });
-  
-  // Pagos (capital recuperado) en el período
-  D.pagos.forEach(function(pg) {
-    if (!prestamosPeriodo[pg.prestamoId]) {
-      if (desde || hasta) return;
-    }
-    var fPg = new Date(pg.fecha + 'T00:00:00');
-    if (desde && fPg < desde) return;
-    if (hasta && fPg > hasta) return;
-    if (pg.concepto === 'capital') {
-      capRecuperado += pg.monto;
-    } else if (pg.concepto === 'ambos') {
-      // Encontrar cuánto de ese pago fue para intereses
-      var interesesDelPago = 0;
-      D.historial.forEach(function(h) {
-        if (h.prestamoId === pg.prestamoId && h.pagoId === pg.id) {
-          interesesDelPago += historialCobrado(h);
-        }
-      });
-      // El resto fue capital
-      capRecuperado += Math.max(0, pg.monto - interesesDelPago);
-    }
-  });
-  interesesGen = Math.max(0, interesesGen);
-  
-  // Descuentos aplicados en el período
-  var interesesPerdonados = 0;
-  D.pagos.forEach(function(pg) {
-    if (!pg.descuento || pg.descuento <= 0) return;
-    if (!prestamosPeriodo[pg.prestamoId]) { if (desde || hasta) return; }
-    var fPg = new Date(pg.fecha + 'T00:00:00');
-    if (desde && fPg < desde) return;
-    if (hasta && fPg > hasta) return;
-    if (pg.concepto === 'intereses' || pg.concepto === 'ambos') {
-      interesesPerdonados += Number(pg.descuento) || 0;
-    }
-  });
-  interesesCob = Math.max(0, interesesCob - interesesPerdonados);
-  
-  var ganancia = interesesCob;
-  
-  // Totales generales (para resumen superior)
-  var totalCalle = 0, capitalCalle = 0, clientes = 0;
-  D.prestamos.forEach(function(p) {
-    var pend = p.capital - (p.capitalPagado || 0);
-    if (!p.pagado && pend > 0) {
-      capitalCalle += pend;
-      totalCalle += pend + (p.interesesPendientes || 0);
-      clientes++;
-    }
-  });
-  
-  return {
-    capPrestado: capPrestado,
-    interesesGen: interesesGen,
-    interesesCob: interesesCob,
-    interesesPerdonados: interesesPerdonados,
-    capRecuperado: capRecuperado,
-    ganancia: ganancia,
-    totalCalle: totalCalle,
-    capitalCalle: capitalCalle,
-    clientes: clientes
-  };
+function balInRange(date,desde,hasta){var d=balParseDate(date);return !!d&&(!desde||d>=desde)&&(!hasta||d<=hasta);}
+function balNum(n){return Number(n)||0;}
+function balPeriodLabel(periodo,valor,dates){
+  function f(d){return d?formatDate(balDateStr(d)):'Desde el inicio';}
+  if(periodo==='todo')return 'Historial completo';
+  if(periodo==='mes')return 'Mes: '+(valor||'').slice(0,7);
+  if(periodo==='quincena')return 'Quincena: '+(valor||'');
+  if(periodo==='semana')return 'Semana del '+f(dates.desde);
+  if(periodo==='dia')return 'Día: '+f(dates.desde);
+  if(periodo==='rango')return f(dates.desde)+' – '+(dates.hasta?formatDate(balDateStr(dates.hasta)):'hoy');
+  return periodo;
 }
-
-function renderBalances(periodo, valor) {
-  var res = calcularBalances(periodo, valor);
-  
-  // Resumen
-  document.getElementById('bal-total-calle').textContent = formatMoney(res.totalCalle);
-  document.getElementById('bal-capital-calle').textContent = formatMoney(res.capitalCalle);
-  document.getElementById('bal-clientes').textContent = res.clientes;
-  
-  // Detalle
-  document.getElementById('bal-cap-prestado').textContent = formatMoney(res.capPrestado);
-  document.getElementById('bal-intereses-gen').textContent = formatMoney(res.interesesGen);
-  document.getElementById('bal-intereses-cob').textContent = formatMoney(res.interesesCob);
-  document.getElementById('bal-intereses-perdonados').textContent = formatMoney(res.interesesPerdonados||0);
-  document.getElementById('bal-cap-recuperado').textContent = formatMoney(res.capRecuperado);
-  document.getElementById('bal-ganancia').textContent = formatMoney(res.ganancia);
-}
-
-function renderLiquidaciones() {
-  var cont = document.getElementById('bal-lista-liquidaciones');
-  var items = (D.liquidaciones || []).slice().reverse();
-  if (!items.length) {
-    cont.innerHTML = '<div class="empty-state"><span class="empty-icon">📊</span><p>No hay liquidaciones aún</p><p style="font-size:.8rem;color:var(--text-dim)">Usa el botón "Liquidar período" cuando quieras cerrar cuentas</p></div>';
-    return;
-  }
-  cont.innerHTML = items.map(function(liq) {
-    return '<div class="bal-liq-item"><div class="bal-liq-header"><span class="bal-liq-periodo">📅 ' + escHtml(liq.periodo) + '</span><span class="bal-liq-ganancia">+ ' + formatMoney(liq.ganancia) + '</span></div><div class="bal-liq-detalle"><span>💰 Capital: ' + formatMoney(liq.capPrestado) + '</span><span>📈 Int. cobrados: ' + formatMoney(liq.interesesCob) + '</span><span>💔 Perdonados: ' + formatMoney(liq.interesesPerdonados||0) + '</span></div><div class="bal-liq-fecha">🗓️ ' + formatDate(liq.fecha) + '</div></div>';
-  }).join('');
-}
-
-function llenarSelectorMeses() {
-  var sel = document.getElementById('bal-selector-mes');
-  if (!sel) return;
-  sel.innerHTML = '';
-  var meses = {};
-  D.historial.forEach(function(h) {
-    var m = h.fecha.slice(0,7);
-    meses[m] = true;
+function calcularBalances(periodo,valor) {
+  periodo=periodo||BAL_PERIODO_ACTUAL; valor=(valor===undefined)?BAL_VALOR_ACTUAL:valor;
+  var dates=getPeriodDates(periodo,valor),desde=dates.desde,hasta=dates.hasta;
+  var r={capPrestado:0,interesesGen:0,interesesCob:0,interesesPerdonados:0,capRecuperado:0,pagosEfectivo:0,interesesCubiertos:0,interesesPendientesCalle:0,ganancia:0,totalCalle:0,capitalCalle:0,clientes:0,detalle:[],conteo:{prestamos:0,pagos:0,intereses:0}};
+  function push(fecha,tipo,cliente,detalle,monto,clase){r.detalle.push({fecha:fecha||'',tipo:tipo,cliente:cliente||'—',detalle:detalle||'',monto:balNum(monto),clase:clase||''});}
+  D.prestamos.forEach(function(p){
+    var base=Number(p.capitalBase);
+    var extras=(p.desembolsosAdicionales||[]).slice();
+    if(!Number.isFinite(base)||base<=0)base=Math.max(0,balNum(p.capital)-extras.reduce(function(a,x){return a+balNum(x.monto);},0));
+    if(balInRange(p.fechaInicio,desde,hasta)&&base>0){r.capPrestado+=base;r.conteo.prestamos++;push(p.fechaInicio,'Préstamo otorgado',p.nombre,'Capital inicial',base,'capital');}
+    extras.forEach(function(x){if(balInRange(x.fecha,desde,hasta)){var m=balNum(x.monto);r.capPrestado+=m;r.conteo.prestamos++;push(x.fecha,'Desembolso adicional',p.nombre,x.nota||'Aumento de capital',m,'capital');}});
   });
-  D.prestamos.forEach(function(p) {
-    var f = p.fechaInicio || String(p.id);
-    var m = f.slice(0,7);
-    if (m.length === 7) meses[m] = true;
+  D.historial.forEach(function(h){if(!balInRange(h.fecha,desde,hasta))return;var p=getPrestamo(h.prestamoId);if(!p)return;var amount=balNum(h.monto),paid=Math.min(amount,Math.max(0,balNum(historialCobrado(h))));r.interesesGen+=amount;r.interesesCubiertos+=paid;r.conteo.intereses++;push(h.fecha,'Rédito generado',p.nombre,(h.anticipado?'Interés anticipado':'Interés del período')+(h.cobrado?' · liquidado':' · pendiente'),amount,'interest');});
+  D.pagos.forEach(function(pg){if(!balInRange(pg.fecha,desde,hasta))return;var p=getPrestamo(pg.prestamoId);if(!p)return;var cash=Math.max(0,balNum(pg.monto)),discount=(pg.concepto==='intereses'||pg.concepto==='ambos')?Math.max(0,balNum(pg.descuento)):0;var linked=D.historial.filter(function(h){return h.prestamoId===pg.prestamoId&&h.pagoId===pg.id;}).reduce(function(a,h){return a+balNum(historialCobrado(h));},0);var intApplied=typeof pg.interesesAplicados==='number'?Math.max(0,pg.interesesAplicados):linked;var intCash=Math.min(cash,Math.max(0,intApplied-discount));var capCash=typeof pg.capitalAplicado==='number'?Math.min(Math.max(0,cash-intCash),Math.max(0,pg.capitalAplicado)):(pg.concepto==='capital'?cash:(pg.concepto==='ambos'?Math.max(0,cash-intCash):0));r.pagosEfectivo+=cash;r.interesesCob+=intCash;r.interesesPerdonados+=discount;r.capRecuperado+=capCash;r.conteo.pagos++;
+    var parts=[];if(intCash)parts.push('rédito efectivo '+formatMoney(intCash));if(capCash)parts.push('capital '+formatMoney(capCash));if(discount)parts.push('perdonado '+formatMoney(discount));if(!parts.length)parts.push(pg.concepto==='capital'?'capital':'Pago registrado');push(pg.fecha,'Pago recibido',p.nombre,parts.join(' · '),cash,'payment');
   });
-  var lista = Object.keys(meses).sort().reverse();
-  if (!lista.length) {
-    var hoy = new Date();
-    lista.push(hoy.getFullYear() + '-' + String(hoy.getMonth()+1).padStart(2,'0'));
-  }
-  lista.forEach(function(m) {
-    var opt = document.createElement('option');
-    opt.value = m;
-    var partes = m.split('-');
-    var nomMes = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-    opt.textContent = nomMes[parseInt(partes[1])-1] + ' ' + partes[0];
-    sel.appendChild(opt);
-  });
+  r.ganancia=r.interesesCob;r.interesesCubiertos=r.interesesCob+r.interesesPerdonados;
+  D.prestamos.forEach(function(p){var pend=balNum(p.capital)-balNum(p.capitalPagado);if(!p.pagado&&pend>0){r.capitalCalle+=pend;r.interesesPendientesCalle+=balNum(p.interesesPendientes);r.totalCalle+=pend+balNum(p.interesesPendientes);r.clientes++;}});
+  r.detalle.sort(function(a,b){return a.fecha.localeCompare(b.fecha)||a.tipo.localeCompare(b.tipo);});return r;
 }
+function renderBalances(periodo,valor){var res=calcularBalances(periodo,valor);document.getElementById('bal-total-calle').textContent=formatMoney(res.totalCalle);document.getElementById('bal-capital-calle').textContent=formatMoney(res.capitalCalle);document.getElementById('bal-clientes').textContent=res.clientes;document.getElementById('bal-cap-prestado').textContent=formatMoney(res.capPrestado);document.getElementById('bal-intereses-gen').textContent=formatMoney(res.interesesGen);document.getElementById('bal-intereses-cob').textContent=formatMoney(res.interesesCob);document.getElementById('bal-intereses-perdonados').textContent=formatMoney(res.interesesPerdonados);document.getElementById('bal-cap-recuperado').textContent=formatMoney(res.capRecuperado);document.getElementById('bal-pagos-efectivo').textContent=formatMoney(res.pagosEfectivo);document.getElementById('bal-intereses-cubiertos').textContent=formatMoney(res.interesesCubiertos);document.getElementById('bal-intereses-pendientes-calle').textContent=formatMoney(res.interesesPendientesCalle);document.getElementById('bal-ganancia').textContent=formatMoney(res.ganancia);}
+function balDetailHtml(rows){if(!rows||!rows.length)return '<p style="color:var(--text-dim);font-size:.85rem">No hay desglose detallado disponible para esta liquidación anterior.</p>';return '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.82rem"><thead><tr><th style="text-align:left;padding:7px">Fecha</th><th style="text-align:left;padding:7px">Movimiento</th><th style="text-align:left;padding:7px">Cliente</th><th style="text-align:left;padding:7px">Desglose</th><th style="text-align:right;padding:7px">Monto</th></tr></thead><tbody>'+rows.map(function(x){return '<tr><td style="padding:7px;border-top:1px solid var(--border)">'+formatDate(x.fecha)+'</td><td style="padding:7px;border-top:1px solid var(--border)">'+escHtml(x.tipo)+'</td><td style="padding:7px;border-top:1px solid var(--border)">'+escHtml(x.cliente)+'</td><td style="padding:7px;border-top:1px solid var(--border)">'+escHtml(x.detalle)+'</td><td style="padding:7px;border-top:1px solid var(--border);text-align:right">'+formatMoney(x.monto)+'</td></tr>';}).join('')+'</tbody></table></div>';}
+function renderLiquidaciones(){var cont=document.getElementById('bal-lista-liquidaciones'),items=(D.liquidaciones||[]).slice().reverse();if(!items.length){cont.innerHTML='<div class="empty-state"><span class="empty-icon">📊</span><p>No hay liquidaciones aún</p><p style="font-size:.8rem;color:var(--text-dim)">Usa “Liquidar período” para guardar una copia del resumen</p></div>';return;}cont.innerHTML=items.map(function(q,i){var suf=String(q.id||i).replace(/[^a-zA-Z0-9_-]/g,'');return '<div class="bal-liq-item"><div class="bal-liq-header"><span class="bal-liq-periodo">📅 '+escHtml(q.periodo||'Liquidación')+'</span><span class="bal-liq-ganancia">Ganancia en efectivo: '+formatMoney(q.ganancia||0)+'</span></div><div class="bal-liq-detalle"><span>💰 Prestado: '+formatMoney(q.capPrestado||0)+'</span><span>↩️ Capital recuperado: '+formatMoney(q.capRecuperado||0)+'</span><span>📈 Réditos generados: '+formatMoney(q.interesesGen||0)+'</span><span>✅ Réditos cobrados: '+formatMoney(q.interesesCob||0)+'</span><span>💔 Perdonados: '+formatMoney(q.interesesPerdonados||0)+'</span><span>💵 Pagos en efectivo: '+formatMoney(q.pagosEfectivo||0)+'</span><span>⏳ Réditos pendientes actuales: '+formatMoney(q.interesesPendientesCalle||0)+'</span><span>🏦 Capital aún en calle: '+formatMoney(q.capitalCalle||0)+'</span><span>👥 Clientes activos al liquidar: '+(q.clientes||0)+'</span><span>🧾 Movimientos: '+((q.conteo&&q.conteo.pagos)||0)+' pagos · '+((q.conteo&&q.conteo.intereses)||0)+' réditos</span></div><div class="bal-liq-fecha">🗓️ Liquidado '+formatDate(q.fecha)+(q.desde||q.hasta?' · Período '+(q.desde?formatDate(q.desde):'inicio')+' – '+(q.hasta?formatDate(q.hasta):'hoy'):'')+'</div><details style="margin-top:10px"><summary style="cursor:pointer;color:var(--primary);font-weight:600">Ver movimientos incluidos · '+((q.detalle||[]).length)+' movimientos</summary><div style="margin-top:8px">'+balDetailHtml(q.detalle)+'</div></details><div style="font-size:.76rem;color:var(--text-dim);margin-top:8px">Copia de consulta: no borra ni reinicia los movimientos de la app.</div></div>';}).join('');}
+function llenarSelectorPeriodos(periodo){var sel=document.getElementById('bal-selector-mes');if(!sel)return;sel.innerHTML='';var vals={};function add(v,label){vals[v]=label;}if(periodo==='mes'){D.historial.forEach(function(h){if(h.fecha)add(h.fecha.slice(0,7),'Mes: '+h.fecha.slice(0,7));});D.pagos.forEach(function(pg){if(pg.fecha)add(pg.fecha.slice(0,7),'Mes: '+pg.fecha.slice(0,7));});D.prestamos.forEach(function(p){if(p.fechaInicio)add(p.fechaInicio.slice(0,7),'Mes: '+p.fechaInicio.slice(0,7));(p.desembolsosAdicionales||[]).forEach(function(d){if(d.fecha)add(d.fecha.slice(0,7),'Mes: '+d.fecha.slice(0,7));});});}else if(periodo==='quincena'){D.historial.forEach(function(h){if(h.fecha){var d=balParseDate(h.fecha),q=d.getDate()<=15?1:2;add(h.fecha.slice(0,7)+'-'+q,'Quincena '+q+' · '+h.fecha.slice(0,7));}});D.pagos.forEach(function(pg){if(pg.fecha){var d=balParseDate(pg.fecha),q=d.getDate()<=15?1:2;add(pg.fecha.slice(0,7)+'-'+q,'Quincena '+q+' · '+pg.fecha.slice(0,7));}});D.prestamos.forEach(function(p){var fs=[p.fechaInicio].concat((p.desembolsosAdicionales||[]).map(function(x){return x.fecha;}));fs.forEach(function(f){if(f){var d=balParseDate(f),q=d.getDate()<=15?1:2;add(f.slice(0,7)+'-'+q,'Quincena '+q+' · '+f.slice(0,7));}});});}else if(periodo==='semana'){var all=[];D.pagos.forEach(function(x){if(x.fecha)all.push(x.fecha);});D.historial.forEach(function(x){if(x.fecha)all.push(x.fecha);});D.prestamos.forEach(function(x){if(x.fechaInicio)all.push(x.fechaInicio);(x.desembolsosAdicionales||[]).forEach(function(d){if(d.fecha)all.push(d.fecha);});});all.forEach(function(f){var d=balParseDate(f);d.setDate(d.getDate()-d.getDay());var k=balDateStr(d);add(k,'Semana del '+formatDate(k));});}var keys=Object.keys(vals).sort().reverse();if(!keys.length){var now=balParseDate(todayStr());if(periodo==='mes')add(todayStr().slice(0,7),'Mes actual');else if(periodo==='quincena')add(todayStr().slice(0,7)+'-'+(now.getDate()<=15?'1':'2'),'Quincena actual');else{now.setDate(now.getDate()-now.getDay());var k=balDateStr(now);add(k,'Semana actual');}keys=Object.keys(vals);}keys.forEach(function(k){var o=document.createElement('option');o.value=k;o.textContent=vals[k];sel.appendChild(o);});if(BAL_VALOR_ACTUAL&&vals[BAL_VALOR_ACTUAL])sel.value=BAL_VALOR_ACTUAL;else sel.selectedIndex=0;BAL_VALOR_ACTUAL=sel.value;}
 
 // ========== DETAIL ==========
 function openDetalle(pid) {
@@ -1529,68 +1386,14 @@ document.getElementById('form-aumento').addEventListener('submit', guardarAument
   document.getElementById('input-importar').addEventListener('change',function(e){var file=e.target.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(ev){try{var data=JSON.parse(ev.target.result);if(!data.prestamos||!data.version){showToast('❌ El archivo no parece un respaldo válido');return;}if(!confirm('¿Restaurar respaldo? Se reemplazarán TODOS los datos actuales.'))return;D.prestamos=data.prestamos||[];D.historial=data.historial||[];D.pagos=data.pagos||[];D.liquidaciones=data.liquidaciones||[];saveToFirestore().then(function(){location.reload();});}catch(e){showToast('❌ Error al leer el archivo');}};reader.readAsText(file);this.value='';});
   
   // ====== BALANCE EVENTS ======
-  document.querySelectorAll('.filtro-tab').forEach(function(el) {
-    el.addEventListener('click', function() {
-      document.querySelectorAll('.filtro-tab').forEach(function(x) { x.classList.remove('active'); });
-      this.classList.add('active');
-      var periodo = this.dataset.periodo;
-      BAL_PERIODO_ACTUAL = periodo;
-      document.getElementById('bal-rango').style.display = periodo === 'rango' ? 'flex' : 'none';
-      document.getElementById('bal-selector-periodo').style.display = (periodo === 'mes' || periodo === 'quincena' || periodo === 'semana') ? 'block' : 'none';
-      if (periodo === 'mes') {
-        llenarSelectorMeses();
-        renderBalances('mes', document.getElementById('bal-selector-mes').value);
-      } else if (periodo === 'quincena' || periodo === 'semana') {
-        renderBalances(periodo);
-      } else if (periodo === 'dia') {
-        renderBalances('dia');
-      } else if (periodo === 'rango') {
-        renderBalances('rango');
-      } else {
-        renderBalances('todo');
-      }
-    });
-  });
-  
-  document.getElementById('bal-selector-mes').addEventListener('change', function() {
-    renderBalances('mes', this.value);
-  });
-  
-  document.getElementById('btn-bal-aplicar-rango').addEventListener('click', function() {
-    BAL_DESDE = document.getElementById('bal-desde').value;
-    BAL_HASTA = document.getElementById('bal-hasta').value;
-    if (!BAL_DESDE || !BAL_HASTA) { showToast('⚠️ Selecciona fecha de inicio y fin'); return; }
-    renderBalances('rango');
-  });
-  
-  document.getElementById('btn-liquidar').addEventListener('click', function() {
-    var periodoLabel = '';
-    var pestanaActiva = document.querySelector('.filtro-tab.active');
-    if (pestanaActiva) periodoLabel = pestanaActiva.textContent.trim();
-    
-    var res = calcularBalances(BAL_PERIODO_ACTUAL);
-    if (res.capPrestado === 0 && res.interesesCob === 0 && res.interesesPerdonados === 0 && res.ganancia === 0) {
-      if (!confirm('⚠️ No hay movimientos en este período. ¿Liquidar de todas formas?')) return;
-    }
-    
-    var nombrePeriodo = periodoLabel || 'Período actual';
-    var liq = {
-      id: Date.now() + Math.floor(Math.random() * 999),
-      fecha: todayStr(),
-      periodo: nombrePeriodo,
-      capPrestado: res.capPrestado,
-      interesesGen: res.interesesGen,
-      interesesCob: res.interesesCob,
-      interesesPerdonados: res.interesesPerdonados,
-      capRecuperado: res.capRecuperado,
-      ganancia: res.ganancia
-    };
-    if (!D.liquidaciones) D.liquidaciones = [];
-    D.liquidaciones.push(liq);
-    saveToFirestore().then(function() {
-      renderLiquidaciones();
-      showToast('✅ Período liquidado: ' + formatMoney(res.ganancia) + ' de ganancia');
-    });
+  document.querySelectorAll('.filtro-tab').forEach(function(el){el.addEventListener('click',function(){document.querySelectorAll('.filtro-tab').forEach(function(x){x.classList.remove('active');});this.classList.add('active');BAL_PERIODO_ACTUAL=this.dataset.periodo;document.getElementById('bal-rango').style.display=BAL_PERIODO_ACTUAL==='rango'?'flex':'none';document.getElementById('bal-selector-periodo').style.display=['mes','quincena','semana'].indexOf(BAL_PERIODO_ACTUAL)>=0?'block':'none';if(['mes','quincena','semana'].indexOf(BAL_PERIODO_ACTUAL)>=0){llenarSelectorPeriodos(BAL_PERIODO_ACTUAL);renderBalances(BAL_PERIODO_ACTUAL,BAL_VALOR_ACTUAL);}else{BAL_VALOR_ACTUAL='';renderBalances(BAL_PERIODO_ACTUAL);}});});
+  document.getElementById('bal-selector-mes').addEventListener('change',function(){BAL_VALOR_ACTUAL=this.value;renderBalances(BAL_PERIODO_ACTUAL,BAL_VALOR_ACTUAL);});
+  document.getElementById('btn-bal-aplicar-rango').addEventListener('click',function(){BAL_DESDE=document.getElementById('bal-desde').value;BAL_HASTA=document.getElementById('bal-hasta').value;if(!BAL_DESDE||!BAL_HASTA){showToast('⚠️ Selecciona fecha de inicio y fin');return;}if(BAL_DESDE>BAL_HASTA){showToast('⚠️ La fecha inicial debe ser anterior a la final');return;}renderBalances('rango');});
+  document.getElementById('btn-liquidar').addEventListener('click',function(){
+    var periodo=BAL_PERIODO_ACTUAL,valor=BAL_VALOR_ACTUAL,res=calcularBalances(periodo,valor),dates=getPeriodDates(periodo,valor),label=balPeriodLabel(periodo,valor,dates),desde=dates.desde?balDateStr(dates.desde):'',hasta=dates.hasta?balDateStr(dates.hasta):'';
+    if(!res.capPrestado&&!res.interesesGen&&!res.pagosEfectivo&&!res.interesesPerdonados){if(!confirm('No hay movimientos en este período. ¿Guardar de todas formas?'))return;}
+    var same=(D.liquidaciones||[]).some(function(x){return x.desde===desde&&x.hasta===hasta&&x.periodoClave===periodo;});if(same&&!confirm('Ya existe una liquidación guardada para este mismo período. Guardar otra copia NO reinicia los movimientos y podría confundirse con un período nuevo. ¿Guardar otra copia de todos modos?'))return;
+    var liq={id:Date.now()+Math.floor(Math.random()*999),fecha:todayStr(),periodo:label,periodoClave:periodo,valorPeriodo:valor,desde:desde,hasta:hasta,capPrestado:res.capPrestado,interesesGen:res.interesesGen,interesesCob:res.interesesCob,interesesPerdonados:res.interesesPerdonados,capRecuperado:res.capRecuperado,pagosEfectivo:res.pagosEfectivo,interesesCubiertos:res.interesesCubiertos,interesesPendientesCalle:res.interesesPendientesCalle,capitalCalle:res.capitalCalle,totalCalle:res.totalCalle,clientes:res.clientes,ganancia:res.ganancia,conteo:res.conteo,detalle:res.detalle};if(!D.liquidaciones)D.liquidaciones=[];D.liquidaciones.push(liq);saveToFirestore().then(function(){renderLiquidaciones();showToast('✅ Liquidación guardada: '+formatMoney(res.ganancia)+' de réditos cobrados en efectivo');});
   });
 });
 })();
